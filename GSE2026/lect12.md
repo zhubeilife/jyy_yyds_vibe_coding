@@ -263,7 +263,7 @@ Curry–Howard
 最简单的例子是
 <span class="katex"><span class="katex-mathml">$`P \Rightarrow P`$</span></span>。对应程序就是恒等函数：
 
-```hljs
+``` text
 (x: P) => x
 ```
 
@@ -285,7 +285,7 @@ Curry–Howard
 <span class="katex"><span class="katex-mathml">$`P(k+1)`$</span></span>
 的证明，那么下面的依赖类型伪代码就描述了对任意自然数构造证明的方法：
 
-```hljs
+``` text
 base: P(0)
 step: (k: Nat, ih: P(k)) => P(k + 1)
 
