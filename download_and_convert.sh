@@ -5,19 +5,29 @@
 #   - 每个文件先下载到临时文件，用 sha256 跟"上一次的原始内容"比较
 #     · slides*.html：直接跟本地同名文件比较（转换脚本不会修改这个文件本身）
 #     · *.md：跟 fix_md.py 生成的 *.page.html 备份比较（.md 本身在转换后已经不是原始内容了）
-#   - 内容一致 -> 丢弃临时文件，原文件、mtime 都不动，后续转换步骤会自动跳过
+#   - 内容一致 -> 丢弃临时文件，原文件、mtime 都不动
 #   - 内容不同/是新文件 -> 覆盖写入，交给对应转换脚本处理
+#   - slides*.html 内容没变但同名 *.pdf 不存在（例如上次 pdf 没生成成功），
+#     也会交给 html2pdf_slides.py（它自己会检查 pdf 是否存在来决定是否重转）
 #
 # 附件（p7/、p10/ 下的讲义附件，如 rules.html、dsh-checks.html）不列在首页上，
 # 只能从讲义正文里的站内链接发现，所以放在最后一步扫描 *.page.html 收集。
 #
-# 依赖：
-#   pip install playwright img2pdf pypdf
-#   python3 -m playwright install chromium
+# 依赖（系统 Python 是 externally-managed，装在仓库内的 .venv 里）：
+#   python3 -m venv .venv
+#   .venv/bin/python -m pip install playwright pypdf
+#   .venv/bin/python -m playwright install chromium
 #   apt install pandoc
 #
 set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"   # 先记下脚本自身所在目录，再 cd，避免相对路径失效
+
+# 优先用仓库内的 .venv；没有就退回系统 python3（此时需要系统里已装好依赖）
+if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
+    PY="$SCRIPT_DIR/.venv/bin/python"
+else
+    PY="python3"
+fi
 BASE="https://jyywiki.cn/GSE/2026"
 mkdir -p GSE2026 && cd GSE2026
 
@@ -46,6 +56,11 @@ while read -r fname; do
     if [ -f "$ref" ] && [ "$(sha "$tmp")" == "$(sha "$ref")" ]; then
         echo "- $fname 内容未变化，跳过"
         rm -f "$tmp"
+        # 内容没变但 PDF 从未生成过（上次转换可能中断/根本没跑），补交给转换脚本
+        if [[ "$fname" == *.html && ! -f "${fname%.html}.pdf" ]]; then
+            echo "  ! 缺少 ${fname%.html}.pdf，加入转换队列"
+            CHANGED_SLIDES+=("$fname")
+        fi
     else
         echo "+ $fname 有更新，下载覆盖"
         mv "$tmp" "$fname"
@@ -59,14 +74,14 @@ done < filelist.txt
 
 echo "== 转换 slides*.html 为 PDF =="
 if [ ${#CHANGED_SLIDES[@]} -gt 0 ]; then
-    python3 "$SCRIPT_DIR/html2pdf_slides.py" "${CHANGED_SLIDES[@]}"
+    "$PY" "$SCRIPT_DIR/html2pdf_slides.py" "${CHANGED_SLIDES[@]}"
 else
     echo "没有需要（重新）转换的 slides"
 fi
 
 echo "== 修复 *.md（提取正文、转真正的 Markdown） =="
 if [ ${#CHANGED_MD[@]} -gt 0 ]; then
-    python3 "$SCRIPT_DIR/fix_md.py" "${CHANGED_MD[@]}"
+    "$PY" "$SCRIPT_DIR/fix_md.py" "${CHANGED_MD[@]}"
 else
     echo "没有需要（重新）转换的 md"
 fi
